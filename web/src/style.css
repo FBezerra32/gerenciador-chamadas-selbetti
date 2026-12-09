@@ -89,11 +89,11 @@ tbody tr:hover{background:#e9f4ed}
 .user-create{margin-bottom:16px}
 .user-create h2{padding:15px 15px 0}
 .user-create .filters{margin:0}
-.login-screen{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+.login-screen{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-height:100vh}
 .login-intro{display:grid;align-content:center;gap:12px;padding:clamp(22px,8vw,120px);color:white;background:radial-gradient(ellipse at 15% 90%,#137958,transparent 68%),var(--dark)}
 .login-intro p{color:#d9f0e5;line-height:1.5;max-width:36ch}
-.login-body{display:grid;place-items:center}
-.login-card{width:min(100%,390px);display:grid;gap:13px;padding:clamp(16px,4vw,32px)}
+.login-body{display:grid;place-items:center;min-width:0;padding:clamp(16px,4vw,48px)}
+.login-card{width:min(100%,390px);min-width:0;display:grid;gap:13px;padding:clamp(16px,4vw,32px)}
 .login-card img{width:145px;max-width:100%}
 .login-card input{width:100%}
 .login-error{color:#a62828}
@@ -103,4 +103,4 @@ dialog dl div{padding:8px 0;border-bottom:1px solid var(--line)}
 dialog dt{font-weight:700}
 dialog dd{margin:3px 0 0;overflow-wrap:anywhere}
 @media(max-width:750px){.shell{grid-template-columns:1fr}aside{padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}aside img{margin:0;width:104px}nav{display:flex}.charts{grid-template-columns:1fr}.metrics{gap:6px}.metric{padding:10px}}
-@media(max-width:750px){.login-screen{grid-template-columns:1fr;grid-template-rows:auto 1fr}.login-intro{padding:22px}.account{margin:0;padding:0;border:0}.account span{display:none}.filters label,.filters label:nth-child(n+3){flex:1 1 130px}}
+@media(max-width:750px){.login-screen{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}.login-intro{padding:22px}.account{margin:0;padding:0;border:0}.account span{display:none}.filters label,.filters label:nth-child(n+3){flex:1 1 130px}}
