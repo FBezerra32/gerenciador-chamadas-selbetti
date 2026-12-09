@@ -1,0 +1,6 @@
+web/node_modules/
+api/bin/
+api/obj/
+api/wwwroot/
+*.local.json
+.env
