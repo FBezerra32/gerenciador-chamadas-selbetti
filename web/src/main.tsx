@@ -7,7 +7,7 @@ import { UsersPanel } from './UsersPanel';
 import type { PortalUser } from './UsersPanel';
 import './style.css';
 
-type Filter = { inicio: string; fim: string; aplicacao: string; ura: string; campo: string; valor: string };
+type Filter = { inicio: string; fim: string; horaInicio: string; horaFim: string; aplicacao: string; ura: string; campo: string; valor: string };
 type Log = Record<string, string | null>;
 type Logs = { total: number; pagina: number; tamanho: number; itens: Log[] };
 type Dashboard = {
@@ -36,7 +36,7 @@ function formatDuration(seconds: number | null) {
   return [hours && hours + ' h', minutes && minutes + ' min', secondsLabel.format(rest) + ' s'].filter(Boolean).join(' ');
 }
 function initialFilter(): Filter {
-  return { ...recentDates(7), aplicacao: '', ura: '', campo: '', valor: '' };
+  return { ...recentDates(1), aplicacao: '', ura: '', campo: '', valor: '' };
 }
 
 function recentDates(days: number) {
@@ -44,7 +44,7 @@ function recentDates(days: number) {
   const fim = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(now);
   const start = new Date(fim + 'T00:00:00Z');
   start.setUTCDate(start.getUTCDate() - days + 1);
-  return { inicio: start.toISOString().slice(0, 10), fim };
+  return { inicio: start.toISOString().slice(0, 10), fim, horaInicio: '', horaFim: '' };
 }
 
 function downloadPage(rows: Log[], fieldLabel: (field: string) => string) {
@@ -74,7 +74,7 @@ function Overview({ stats, filter, onDrill }: { stats: Dashboard; filter: Filter
   return <div className="dashboard">
     <section className="metrics" aria-label="Indicadores do período">
       <article className="card metric metric-lead"><span>Registros de log</span><strong>{number.format(stats.total)}</strong>
-        <small>{dayLabel(filter.inicio)} a {dayLabel(filter.fim)}</small></article>
+        <small>{dayLabel(filter.inicio)} {filter.horaInicio || '00:00'} a {dayLabel(filter.fim)} {filter.horaFim || '23:59'}</small></article>
       <article className="card metric"><span>Aplicações no período</span><strong>{number.format(stats.aplicacoes)}</strong><small>{filter.aplicacao || 'Todas as aplicações'}</small></article>
       <article className="card metric"><span>URAs no período</span><strong>{number.format(stats.uras)}</strong><small>{filter.ura || 'Todas as URAs'}</small></article>
     </section>
@@ -99,7 +99,11 @@ function Overview({ stats, filter, onDrill }: { stats: Dashboard; filter: Filter
               <button type="button" key={day.data} className="bar-column" disabled={!day.total}
                 title={dayLabel(day.data) + ' · ' + number.format(day.total) + ' registros'}
                 aria-label={dayLabel(day.data) + ': ' + number.format(day.total) + ' registros. Abrir AppLog.'}
-                onClick={() => onDrill({ inicio: day.data, fim: day.data })}>
+                onClick={() => onDrill({
+                  inicio: day.data, fim: day.data,
+                  horaInicio: day.data === filter.inicio ? filter.horaInicio : '',
+                  horaFim: day.data === filter.fim ? filter.horaFim : '',
+                })}>
                 <span className="bar-area"><span style={{ height: day.total / ceiling * 100 + '%' }}/></span>
                 <small>{dayLabel(day.data)}</small>
               </button>)}</div>
@@ -136,6 +140,22 @@ function App({ user, onExit }: { user: PortalUser; onExit: () => void }) {
   const [options, setOptions] = useState<FilterOptions>();
   const [optionsError, setOptionsError] = useState(false);
   const [optionsRequest, setOptionsRequest] = useState(0);
+  const [appVersion, setAppVersion] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/versao', { signal: controller.signal })
+      .then(async response => {
+        if (response.status === 401) { onExit(); return; }
+        if (!response.ok) throw new Error('Falha ao consultar a versão.');
+        const body: { versao: string } = await response.json();
+        if (!controller.signal.aborted) setAppVersion(body.versao);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAppVersion('indisponível');
+      });
+    return () => controller.abort();
+  }, [onExit]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -157,7 +177,10 @@ function App({ user, onExit }: { user: PortalUser; onExit: () => void }) {
     setStatus('loading');
     setError('');
     setDetails(undefined);
-    const params = new URLSearchParams({ inicio: filter.inicio, fim: filter.fim, aplicacao: filter.aplicacao, ura: filter.ura });
+    const params = new URLSearchParams({
+      inicio: filter.inicio, fim: filter.fim, horaInicio: filter.horaInicio, horaFim: filter.horaFim,
+      aplicacao: filter.aplicacao, ura: filter.ura,
+    });
     if (screen === 'applog') {
       params.set('campo', filter.campo);
       params.set('valor', filter.valor);
@@ -228,13 +251,18 @@ function App({ user, onExit }: { user: PortalUser; onExit: () => void }) {
       <button aria-current={!showUsers && screen === 'applog' ? 'page' : undefined} onClick={() => { setShowUsers(false); setPage(1); setScreen('applog'); }}>AppLog</button>
       <button aria-current={!showUsers && screen === 'dashboard' ? 'page' : undefined} onClick={() => { setShowUsers(false); setScreen('dashboard'); }}>Dashboard</button>
       {user.perfil === 'administrador' && <button aria-current={showUsers ? 'page' : undefined} onClick={() => setShowUsers(true)}>Usuários</button>}
-    </nav><div className="account"><span>{user.login}</span><button onClick={signOut}>Sair</button></div></aside>
+    </nav><div className="sidebar-footer">
+      <div className="account"><span>{user.login}</span><button onClick={signOut}>Sair</button></div>
+      <small className="app-version">Versão {appVersion || '…'}</small>
+    </div></aside>
     <main>
       {showUsers ? <><UsersPanel onExit={onExit} />{status === 'error' && error && <p className="message login-error" role="alert">{error}</p>}</> : <>
       <header><h1>{screen === 'applog' ? 'AppLog' : 'Dashboard'}</h1><p>{screen === 'applog' ? 'Consulte e exporte os registros da URA.' : 'Acompanhe o volume e os tempos de atendimento por período.'}</p></header>
       <form className="card filters" onSubmit={submit}>
         <label>Data inicial<input required type="date" value={draft.inicio} onChange={e => setDraft({ ...draft, inicio: e.target.value })} /></label>
+        <label>Hora inicial<input type="time" value={draft.horaInicio} onChange={e => setDraft({ ...draft, horaInicio: e.target.value })} /></label>
         <label>Data final<input required type="date" value={draft.fim} onChange={e => setDraft({ ...draft, fim: e.target.value })} /></label>
+        <label>Hora final<input type="time" value={draft.horaFim} onChange={e => setDraft({ ...draft, horaFim: e.target.value })} /></label>
         <label>Aplicação<select disabled={!options} value={draft.aplicacao} onChange={e => selectApplication(e.target.value)}>
           <option value="">{options || optionsError ? 'Todas' : 'Carregando…'}</option>
           {options?.aplicacoes.map(value => <option key={value} value={value}>{value}</option>)}
@@ -254,7 +282,7 @@ function App({ user, onExit }: { user: PortalUser; onExit: () => void }) {
         {screen === 'dashboard' && <div className="dashboard-quick" aria-label="Períodos rápidos">
           {[7, 30].map(days => {
             const dates = recentDates(days);
-            const active = filter.inicio === dates.inicio && filter.fim === dates.fim;
+            const active = filter.inicio === dates.inicio && filter.fim === dates.fim && !filter.horaInicio && !filter.horaFim;
             return <button type="button" key={days} aria-pressed={active}
               onClick={() => applyFilter({ ...draft, ...dates })}>Últimos {days} dias</button>;
           })}

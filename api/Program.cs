@@ -13,11 +13,17 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Ura")
     ?? "Server=lpc:.\\DNKLOCAL;Database=SQL_URA;Integrated Security=true;Encrypt=true;TrustServerCertificate=true;";
 var schema = builder.Configuration["Logs:Schema"] ?? "dbo";
-if (schema is not ("dbo" or "db_owner"))
-    throw new InvalidOperationException("Logs:Schema deve ser dbo ou db_owner.");
+if (schema is not ("dbo" or "db_owner" or "dbo_owner"))
+    throw new InvalidOperationException("Logs:Schema deve ser dbo, db_owner ou dbo_owner.");
 var table = $"[{schema}].[IBK_LOG_SERVER_GENERICO]";
 const string fieldsTable = "[db_owner].[IBK_LOG_SERVER_GENERICO_CAMPOS]";
 var textDates = builder.Configuration.GetValue("Logs:IsoTextDates", true);
+const string textTimestamp = """
+      CASE
+          WHEN CONVERT(nvarchar(max), DATA_HORA) LIKE '[0-9][0-9][0-9][0-9]-%' THEN COALESCE(TRY_CONVERT(datetime2(7), CONVERT(nvarchar(max), DATA_HORA), 126), TRY_CONVERT(datetime2(7), CONVERT(nvarchar(max), DATA_HORA), 121))
+          WHEN CONVERT(nvarchar(max), DATA_HORA) LIKE '[0-9][0-9]/[0-9][0-9]/%' THEN TRY_CONVERT(datetime2(7), CONVERT(nvarchar(max), DATA_HORA), 103)
+      END
+      """;
 var users = new PortalUsers(builder.Configuration.GetConnectionString("Portal") ?? connectionString);
 if (args is ["--bootstrap-admin", var initialFile])
 {
@@ -90,6 +96,10 @@ app.MapPost("/api/login", async (LoginRequest request, HttpContext context, Canc
 }).RequireRateLimiting("login");
 var api = app.MapGroup("/api").RequireAuthorization();
 api.MapGet("/sessao", (ClaimsPrincipal user) => Results.Ok(new { login = user.Identity!.Name, perfil = user.FindFirstValue(ClaimTypes.Role) }));
+api.MapGet("/versao", () => Results.Ok(new
+{
+    versao = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "desconhecida"
+}));
 api.MapPost("/sair", async (HttpContext context) =>
 {
     await context.SignOutAsync();
@@ -154,23 +164,24 @@ api.MapGet("/filtros", async (CancellationToken ct) =>
     }
     return Results.Ok(new { aplicacoes = applications, uras, campos = fields });
 });
-api.MapGet("/logs", async (string? inicio, string? fim, string? aplicacao, string? ura, string? campo, string? valor, int? pagina, int? tamanho, CancellationToken ct) =>
+api.MapGet("/logs", async (string? inicio, string? fim, string? horaInicio, string? horaFim, string? aplicacao, string? ura, string? campo, string? valor, int? pagina, int? tamanho, CancellationToken ct) =>
 {
-    if (!Filter.TryCreate(inicio, fim, aplicacao, ura, campo, valor, out var filter) || pagina is < 1 or > 100000 || tamanho is < 1 or > 100)
+    if (!Filter.TryCreate(inicio, fim, horaInicio, horaFim, aplicacao, ura, campo, valor, out var filter) || pagina is < 1 or > 100000 || tamanho is < 1 or > 100)
         return Results.BadRequest(new { message = Filter.Error });
     var page = pagina ?? 1;
     var size = tamanho ?? 25;
     await using var connection = await Open(ct);
+    var (timestamp, timestampType) = await ResolveTimestamp(connection, ct);
     var search = await ResolveSearch(connection, filter, ct);
     if (search is null) return Results.BadRequest(new { message = "O campo selecionado não está cadastrado para esta aplicação." });
-    await using var cmd = Query(connection, filter, search, f => $"""
+    await using var cmd = Query(connection, filter, search, timestamp, timestampType, f => $"""
         SELECT COUNT_BIG(*) FROM {table} WHERE {f};
-        SELECT ID, DATA_HORA, URA, APLICACAO, NUM_A, NUM_B, CAMPO1, CAMPO2, CAMPO3, CAMPO4, CAMPO5,
+        SELECT ID, {timestamp} AS DATA_HORA, URA, APLICACAO, NUM_A, NUM_B, CAMPO1, CAMPO2, CAMPO3, CAMPO4, CAMPO5,
                CAMPO6, CAMPO7, CAMPO8, CAMPO9, CAMPO10, CAMPO11, CAMPO12, CAMPO13, CAMPO14,
                CAMPO15, CAMPO16, CAMPO17, CAMPO18, CAMPO19, CAMPO20
         FROM {table}
         WHERE {f}
-        ORDER BY DATA_HORA DESC, ID DESC
+        ORDER BY {timestamp} ASC, ID ASC
         OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY
         OPTION (MAX_GRANT_PERCENT = 5);
         """);
@@ -194,16 +205,17 @@ api.MapGet("/logs", async (string? inicio, string? fim, string? aplicacao, strin
     }
     return Results.Ok(new { total, pagina = page, tamanho = size, itens = items });
 });
-api.MapGet("/dashboard", async (string? inicio, string? fim, string? aplicacao, string? ura, string? campo, string? valor, CancellationToken ct) =>
+api.MapGet("/dashboard", async (string? inicio, string? fim, string? horaInicio, string? horaFim, string? aplicacao, string? ura, string? campo, string? valor, CancellationToken ct) =>
 {
-    if (!Filter.TryCreate(inicio, fim, aplicacao, ura, campo, valor, out var filter))
+    if (!Filter.TryCreate(inicio, fim, horaInicio, horaFim, aplicacao, ura, campo, valor, out var filter))
         return Results.BadRequest(new { message = Filter.Error });
     await using var connection = await Open(ct);
+    var (timestamp, timestampType) = await ResolveTimestamp(connection, ct);
     var search = await ResolveSearch(connection, filter, ct);
     if (search is null) return Results.BadRequest(new { message = "O campo selecionado não está cadastrado para esta aplicação." });
-    var day = textDates ? "LEFT(DATA_HORA, 10)" : "CONVERT(char(10), DATA_HORA, 23)";
+    var day = $"CONVERT(char(10), {timestamp}, 23)";
     var durationCases = string.Join("\n", Enumerable.Range(1, 20).Select(i => $"WHEN 'CAMPO{i}' THEN CAMPO{i}"));
-    await using var cmd = Query(connection, filter, search, f => $"""
+    await using var cmd = Query(connection, filter, search, timestamp, timestampType, f => $"""
         SELECT COUNT_BIG(*), COUNT(DISTINCT NULLIF(APLICACAO, '')), COUNT(DISTINCT NULLIF(URA, ''))
         FROM {table} WHERE {f} OPTION (MAX_GRANT_PERCENT = 5);
         SELECT {day}, COUNT_BIG(*) FROM {table} WHERE {f}
@@ -238,8 +250,10 @@ api.MapGet("/dashboard", async (string? inicio, string? fim, string? aplicacao, 
     var dates = new Dictionary<string, long>();
     await rows.NextResultAsync(ct);
     while (await rows.ReadAsync(ct)) dates[rows.GetString(0)] = rows.GetInt64(1);
-    var days = Enumerable.Range(0, filter.End.DayNumber - filter.Start.DayNumber)
-        .Select(i => filter.Start.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+    var firstDay = DateOnly.FromDateTime(filter.Start);
+    var lastDay = DateOnly.FromDateTime(filter.End.AddTicks(-1));
+    var days = Enumerable.Range(0, lastDay.DayNumber - firstDay.DayNumber + 1)
+        .Select(i => firstDay.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
         .Select(data => new { data, total = dates.GetValueOrDefault(data) });
     await rows.NextResultAsync(ct);
     var ranking = new List<object>();
@@ -302,18 +316,28 @@ async Task<SearchCondition?> ResolveSearch(SqlConnection connection, Filter filt
         : new($"CHARINDEX(@value, {column}) > 0", value);
 }
 
-SqlCommand Query(SqlConnection connection, Filter filter, SearchCondition search, Func<string, string> sql)
+async Task<(string Expression, SqlDbType ParameterType)> ResolveTimestamp(SqlConnection connection, CancellationToken ct)
 {
-    var conditions = "DATA_HORA >= @start AND DATA_HORA < @end";
+    await using var command = new SqlCommand($"SELECT TOP (0) DATA_HORA FROM {table}", connection) { CommandTimeout = 25 };
+    await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SchemaOnly, ct);
+    return reader.GetDataTypeName(0) switch
+    {
+        "datetime2" => ("DATA_HORA", SqlDbType.DateTime2),
+        "datetime" or "smalldatetime" or "date" => ("DATA_HORA", SqlDbType.DateTime),
+        "varchar" or "nvarchar" or "char" or "nchar" or "text" or "ntext" => (textTimestamp, SqlDbType.DateTime2),
+        _ => throw new InvalidOperationException($"Tipo SQL de DATA_HORA incompatível: {reader.GetDataTypeName(0)}.")
+    };
+}
+
+SqlCommand Query(SqlConnection connection, Filter filter, SearchCondition search, string timestamp, SqlDbType timestampType, Func<string, string> sql)
+{
+    var conditions = $"{timestamp} >= @start AND {timestamp} < @end";
     if (filter.Application is not null) conditions += " AND APLICACAO = @app";
     if (filter.Ura is not null) conditions += " AND URA = @ura";
     if (search.Sql is not null) conditions += " AND " + search.Sql;
     var command = new SqlCommand(sql(conditions), connection) { CommandTimeout = 25 };
-    foreach (var (name, date) in new[] { ("@start", filter.Start), ("@end", filter.End) })
-    {
-        if (textDates) command.Parameters.Add(name, SqlDbType.NVarChar, 10).Value = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        else command.Parameters.Add(name, SqlDbType.DateTime).Value = date.ToDateTime(TimeOnly.MinValue);
-    }
+    command.Parameters.Add("@start", timestampType).Value = filter.Start;
+    command.Parameters.Add("@end", timestampType).Value = filter.End;
     var textType = textDates ? SqlDbType.NVarChar : SqlDbType.VarChar;
     if (filter.Application is not null) command.Parameters.Add("@app", textType, 128).Value = filter.Application;
     if (filter.Ura is not null) command.Parameters.Add("@ura", textType, 128).Value = filter.Ura;
@@ -326,12 +350,12 @@ record SearchCondition(string? Sql, string? Value);
 record LoginRequest(string? Login, string? Senha);
 record CreateUserRequest(string? Login, string? Senha, string? Perfil);
 
-record Filter(DateOnly Start, DateOnly End, string? Application, string? Ura, string? Field, string? Value)
+record Filter(DateTime Start, DateTime End, string? Application, string? Ura, string? Field, string? Value)
 {
-    public const string Error = "Informe um período de até 90 dias. Para localizar uma chamada, selecione um campo e informe um valor de até 200 caracteres.";
+    public const string Error = "Informe um período válido de até 90 dias, com data e horário inicial anteriores ao limite final. Para localizar uma chamada, selecione um campo e informe um valor de até 200 caracteres.";
     public static readonly HashSet<string> CustomFields = Enumerable.Range(1, 20).Select(i => $"CAMPO{i}").ToHashSet();
 
-    public static bool TryCreate(string? start, string? end, string? application, string? ura, string? field, string? value, out Filter filter)
+    public static bool TryCreate(string? start, string? end, string? startTime, string? endTime, string? application, string? ura, string? field, string? value, out Filter filter)
     {
         filter = null!;
         var culture = CultureInfo.InvariantCulture;
@@ -340,13 +364,23 @@ record Filter(DateOnly Start, DateOnly End, string? Application, string? Ura, st
             || first.Year < 1753 || last == DateOnly.MaxValue
             || last.DayNumber - first.DayNumber is < 0 or >= 90
             || application?.Length > 128 || ura?.Length > 128) return false;
+        var firstTime = TimeOnly.MinValue;
+        var lastTime = new TimeOnly(23, 59);
+        if (Normalize(startTime) is { } startValue
+            && !TimeOnly.TryParseExact(startValue, "HH:mm", culture, DateTimeStyles.None, out firstTime)) return false;
+        if (Normalize(endTime) is { } endValue
+            && !TimeOnly.TryParseExact(endValue, "HH:mm", culture, DateTimeStyles.None, out lastTime)) return false;
+        var startAt = first.ToDateTime(firstTime);
+        var endBefore = last.ToDateTime(lastTime).AddMinutes(1);
+        if (startAt >= endBefore) return false;
+
         application = Normalize(application);
         field = Normalize(field)?.ToUpperInvariant();
         value = Normalize(value);
         if ((field is null) != (value is null) || value?.Length > 200) return false;
         if (field is not null && field is not ("NUM_A" or "NUM_B")
             && (!CustomFields.Contains(field) || application is null)) return false;
-        filter = new(first, last.AddDays(1), application, Normalize(ura), field, value);
+        filter = new(startAt, endBefore, application, Normalize(ura), field, value);
         return true;
     }
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

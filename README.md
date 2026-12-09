@@ -16,8 +16,10 @@ O Dashboard conta registros de log. Um registro pode não corresponder a uma cha
 - `web/src/main.tsx` contém as telas, filtros, detalhes e exportação. `web/src/style.css` concentra o tema Selbetti.
 - `web/vite.config.ts` encaminha `/api` para a porta 5094 no modo de desenvolvimento. O build gera os arquivos em `api/wwwroot`.
 - `api/Program.cs` valida filtros e executa consultas SQL parametrizadas. `api/appsettings.json` define a porta e o formato das datas.
-- A configuração padrão usa a instância Windows local `lpc:.\DNKLOCAL`, o banco `SQL_URA` e a tabela `dbo.IBK_LOG_SERVER_GENERICO`. O formato `IsoTextDates=true` é para a tabela importada, de data em texto ISO. Para a tabela original com data nativa, configure o esquema correspondente e `IsoTextDates=false`.
-- Ajustes podem ser fornecidos como variáveis de ambiente. Use `ConnectionStrings__Ura` para a conexão, `Logs__Schema` para o esquema e `Logs__IsoTextDates` para o formato. A identidade da API precisa de permissão de leitura na tabela. Para uso compartilhado, configure uma conta própria de leitura e autenticação e autorização na aplicação antes de publicar.
+- A configuração padrão usa a instância Windows local `lpc:.\DNKLOCAL`, o banco `SQL_URA` e a tabela `dbo.IBK_LOG_SERVER_GENERICO`. O portal identifica o tipo SQL de `DATA_HORA` automaticamente. Para colunas de data nativas, consulta a coluna diretamente. Para colunas de texto, interpreta datas nos formatos ISO (por exemplo, `2026-12-09 10:30:00`) e brasileiro (`09/12/2026 10:30:00`). Valores inválidos ficam fora da consulta.
+- AppLog e Dashboard aceitam hora inicial e hora final no relógio do banco. Sem horários, a consulta cobre os dias inteiros selecionados. A hora final inclui todos os registros do minuto selecionado. O filtro inicial começa e termina no dia atual.
+- Os registros do AppLog são exibidos do mais antigo para o mais recente, com desempate crescente por ID.
+- Ajustes podem ser fornecidos como variáveis de ambiente. Use `ConnectionStrings__Ura` para a conexão, `Logs__Schema` para o esquema (`dbo`, `db_owner` ou `dbo_owner`) e `Logs__IsoTextDates` para compatibilidade com o tipo dos parâmetros de aplicação e URA. A instalação de produção usa `dbo_owner`, configurado no `appsettings.Production.json` do servidor. A identidade da API precisa de permissão de leitura na tabela. Para uso compartilhado, configure autenticação e autorização na aplicação antes de publicar.
 - Use `ConnectionStrings__Portal` se as contas ficarem em outro banco. Sem essa configuração, o portal usa a conexão da URA para acessar a tabela separada `portal.Usuarios`. A identidade da API precisa de `SELECT` e `INSERT` nessa tabela. As consultas de logs continuam somente leitura.
 
 ### Executável para Windows
@@ -28,7 +30,7 @@ Com Node.js/npm e o SDK .NET 10 instalados na máquina de publicação, execute 
 .\gerar-executavel.ps1
 ```
 
-O executável autocontido para Windows x64 será gerado em `dist\windows-x64\Gerenciador.Api.exe`. Para iniciar a aplicação, execute-o; mantenha a pasta `wwwroot` e os arquivos publicados junto ao `.exe`. O runtime .NET não precisa ser instalado na máquina que vai executar o pacote. O endereço padrão é `http://127.0.0.1:5094`.
+O executável autocontido para Windows x64 será gerado em `dist\releases\<versão>\windows-x64\Gerenciador.Api.exe`, com um ZIP de atualização em `dist\GerenciadorSelbetti-<versão>-win-x64.zip`. A versão configurada em `api/Gerenciador.Api.csproj` aparece na barra lateral após entrar no portal. Mantenha a pasta `wwwroot` e os arquivos publicados junto ao `.exe`. O runtime .NET não precisa ser instalado na máquina que vai executar o pacote. O endereço padrão é `http://127.0.0.1:5094`.
 
 Para configurar o banco, copie o modelo `appsettings.Production.json.example` para `appsettings.Production.json` na mesma pasta do executável e preencha a conexão da URA:
 
@@ -40,7 +42,7 @@ Para configurar o banco, copie o modelo `appsettings.Production.json.example` pa
 }
 ```
 
-O arquivo `appsettings.Production.json` é local e está ignorado pelo Git; não o envie ao repositório. Se usar autenticação integrada do Windows, substitua `User Id` e `Password` por `Integrated Security=True`; a conta Windows que executa o `.exe` precisa ter as permissões no SQL Server. Se o portal de usuários estiver em outro banco, adicione também `"Portal": "CONNECTION_STRING"`; caso contrário, ele reutiliza `Ura`. A conta usada pela API precisa ler `dbo.IBK_LOG_SERVER_GENERICO` e `db_owner.IBK_LOG_SERVER_GENERICO_CAMPOS` para AppLog e Dashboard. No banco do portal, precisa de `SELECT` e `INSERT` em `portal.Usuarios`.
+O arquivo `appsettings.Production.json` é local e está ignorado pelo Git; não o envie ao repositório. Preserve o arquivo existente no servidor, incluindo a conexão e `"Logs": { "Schema": "dbo_owner" }`. O ZIP de atualização não inclui `appsettings.Production.json`; extraia-o sobre a instalação existente sem apagar esse arquivo. Se usar autenticação integrada do Windows, substitua `User Id` e `Password` por `Integrated Security=True`; a conta Windows que executa o `.exe` precisa ter as permissões no SQL Server. Se o portal de usuários estiver em outro banco, adicione também `"Portal": "CONNECTION_STRING"`; caso contrário, ele reutiliza `Ura`. A conta usada pela API precisa ler `dbo_owner.IBK_LOG_SERVER_GENERICO` e `db_owner.IBK_LOG_SERVER_GENERICO_CAMPOS` para AppLog e Dashboard. No banco do portal, precisa de `SELECT` e `INSERT` em `portal.Usuarios`.
 
 ## Executar em desenvolvimento
 
@@ -82,13 +84,14 @@ Abra o endereço local exibido pelo Vite. Alterações em React e CSS são recar
 | --- | --- | --- |
 | `POST /api/login` | JSON com `login` e `senha` | Abre uma sessão quando a credencial confere. |
 | `GET /api/sessao` | Cookie de sessão | Retorna o login ativo ou HTTP 401. |
+| `GET /api/versao` | Sessão autenticada | Retorna a versão do executável em execução. |
 | `POST /api/sair` | Cookie de sessão | Encerra a sessão no navegador. |
 | `GET /api/usuarios` | Sessão de administrador | Lista login e perfil das contas. |
 | `POST /api/usuarios` | Sessão de administrador e JSON com `login`, `senha` e `perfil` | Cria uma conta. Logins duplicados retornam HTTP 409. |
 | `GET /api/health` | Nenhum | Valida a conexão e a presença da tabela. |
 | `GET /api/filtros` | Nenhum | Lista as aplicações e URAs distintas registradas na tabela. O período afeta os resultados da busca. |
-| `GET /api/logs` | `inicio`, `fim`, `aplicacao`, `ura`, `pagina`, `tamanho` | Contagem e página, ordenada da data mais recente para a mais antiga com desempate por ID. |
-| `GET /api/dashboard` | `inicio`, `fim`, `aplicacao`, `ura`, `campo`, `valor` | Totais, série diária, classificação por aplicação e `duracao` com tamanho da amostra e média, mínimo e máximo em segundos. |
+| `GET /api/logs` | `inicio`, `fim`, `horaInicio`, `horaFim`, `aplicacao`, `ura`, `pagina`, `tamanho` | Contagem e página, da data mais antiga para a mais recente, com desempate crescente por ID. |
+| `GET /api/dashboard` | `inicio`, `fim`, `horaInicio`, `horaFim`, `aplicacao`, `ura`, `campo`, `valor` | Totais, série diária, classificação por aplicação e `duracao` com tamanho da amostra e média, mínimo e máximo em segundos. |
 
 `inicio` e `fim` são obrigatórios no formato `AAAA-MM-DD`. A data final é inclusiva. O banco usa a hora gravada na origem. Datas inválidas ou intervalos acima de 90 dias retornam HTTP 400. Uma indisponibilidade do banco retorna HTTP 503. A exportação usa UTF-8, ponto e vírgula e proteção contra a interpretação de texto como fórmula.
 

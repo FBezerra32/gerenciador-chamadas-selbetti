@@ -1,7 +1,12 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $web = Join-Path $root 'web'
-$output = Join-Path $root 'dist\windows-x64'
+$project = Join-Path $root 'api\Gerenciador.Api.csproj'
+$version = [regex]::Match((Get-Content $project -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
+if (-not $version) { throw 'Defina <Version> no arquivo Gerenciador.Api.csproj.' }
+$releaseDirectory = Join-Path $root "dist\releases\$version"
+$output = Join-Path $releaseDirectory 'windows-x64'
+$archive = Join-Path $root "dist\GerenciadorSelbetti-$version-win-x64.zip"
 
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
     throw 'Node.js e npm precisam estar instalados para compilar a interface.'
@@ -24,11 +29,11 @@ finally {
     Pop-Location
 }
 
-if (Test-Path $output) {
-    Remove-Item -LiteralPath $output -Recurse -Force
-}
+if (Test-Path $output) { throw "A pasta de saída já existe: $output. Use uma nova versão ou remova manualmente apenas essa saída gerada." }
+if (Test-Path $archive) { throw "O pacote já existe: $archive. Incremente a versão antes de gerar outra publicação." }
+New-Item -Path $releaseDirectory -ItemType Directory -Force | Out-Null
 
-dotnet publish (Join-Path $root 'api\Gerenciador.Api.csproj') `
+dotnet publish $project `
     --configuration Release `
     --runtime win-x64 `
     --self-contained true `
@@ -42,4 +47,7 @@ Copy-Item `
     (Join-Path $root 'appsettings.Production.example.json') `
     (Join-Path $output 'appsettings.Production.json.example')
 
+Compress-Archive -Path (Join-Path $output '*') -DestinationPath $archive -CompressionLevel Optimal
+
 Write-Host "Executável criado em: $(Join-Path $output 'Gerenciador.Api.exe')"
+Write-Host "Pacote para atualização: $archive"
