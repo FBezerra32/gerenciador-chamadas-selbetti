@@ -1,4 +1,4 @@
-# Central de Chamadas Selbetti
+# Gerenciador de Chamadas | Selbetti
 
 Primeira versão local do gerenciador moderno. A interface usa React e TypeScript e a API usa ASP.NET Core com SQL Server. O AppLog e o Dashboard compartilham o filtro de data, aplicação e URA. O sistema lê a mesma base local usada no piloto e não executa comandos na URA.
 

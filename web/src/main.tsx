@@ -319,12 +319,26 @@ function Login({ onLogin }: { onLogin: (user: PortalUser) => void }) {
   }
 
   return <div className="login-screen">
-    <div className="login-intro"><h1>Central de Chamadas</h1><p>Consulte os registros da URA e acompanhe os indicadores do período.</p></div>
+    <div className="login-intro">
+      <svg className="login-mark" viewBox="0 0 112 74" aria-hidden="true">
+        <rect x="1" y="1" width="110" height="72" rx="14" />
+        <path d="M17 33v8" />
+        <path d="M31 29v16" />
+        <path d="M45 25v24" />
+        <path d="M59 21v32" />
+        <path d="M73 25v24" />
+        <path d="M87 29v16" />
+        <path d="M101 33v8" />
+      </svg>
+      <h1>Gerenciador de Chamadas</h1>
+      <p>Consulte registros de chamadas, acompanhe relatórios e acesse seus módulos em um só lugar.</p>
+    </div>
     <main className="login-body"><form className="card login-card" onSubmit={submit}>
       <img src="/selbetti.webp" alt="Selbetti" />
-      <h2>Entrar no gerenciador</h2>
-      <label>Login<input autoComplete="username" required maxLength={80} value={login} onChange={e => setLogin(e.target.value)} /></label>
-      <label>Senha<input type="password" autoComplete="current-password" required maxLength={256} value={password} onChange={e => setPassword(e.target.value)} /></label>
+      <h2>Bem-vindo de volta</h2>
+      <p>Entre com seu login para acessar o Gerenciador de Chamadas.</p>
+      <label>Login:<input autoComplete="username" required maxLength={80} placeholder="Digite seu login" value={login} onChange={e => setLogin(e.target.value)} /></label>
+      <label>Senha:<input type="password" autoComplete="current-password" required maxLength={256} placeholder="Digite sua senha" value={password} onChange={e => setPassword(e.target.value)} /></label>
       {error && <p className="login-error" role="alert">{error}</p>}
       <button className="primary" disabled={pending} type="submit">{pending ? 'Entrando…' : 'Entrar'}</button>
     </form></main>
