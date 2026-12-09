@@ -20,6 +20,28 @@ O Dashboard conta registros de log. Um registro pode não corresponder a uma cha
 - Ajustes podem ser fornecidos como variáveis de ambiente. Use `ConnectionStrings__Ura` para a conexão, `Logs__Schema` para o esquema e `Logs__IsoTextDates` para o formato. A identidade da API precisa de permissão de leitura na tabela. Para uso compartilhado, configure uma conta própria de leitura e autenticação e autorização na aplicação antes de publicar.
 - Use `ConnectionStrings__Portal` se as contas ficarem em outro banco. Sem essa configuração, o portal usa a conexão da URA para acessar a tabela separada `portal.Usuarios`. A identidade da API precisa de `SELECT` e `INSERT` nessa tabela. As consultas de logs continuam somente leitura.
 
+### Executável para Windows
+
+Com Node.js/npm e o SDK .NET 10 instalados na máquina de publicação, execute na raiz do projeto:
+
+```powershell
+.\gerar-executavel.ps1
+```
+
+O executável autocontido para Windows x64 será gerado em `dist\windows-x64\Gerenciador.Api.exe`. Para iniciar a aplicação, execute-o; mantenha a pasta `wwwroot` e os arquivos publicados junto ao `.exe`. O runtime .NET não precisa ser instalado na máquina que vai executar o pacote. O endereço padrão é `http://127.0.0.1:5094`.
+
+Para configurar o banco, copie o modelo `appsettings.Production.json.example` para `appsettings.Production.json` na mesma pasta do executável e preencha a conexão da URA:
+
+```json
+{
+  "ConnectionStrings": {
+    "Ura": "Server=SERVIDOR\\INSTANCIA;Database=SQL_URA;User Id=USUARIO;Password=SENHA;Encrypt=True;TrustServerCertificate=True;"
+  }
+}
+```
+
+O arquivo `appsettings.Production.json` é local e está ignorado pelo Git; não o envie ao repositório. Se usar autenticação integrada do Windows, substitua `User Id` e `Password` por `Integrated Security=True`; a conta Windows que executa o `.exe` precisa ter as permissões no SQL Server. Se o portal de usuários estiver em outro banco, adicione também `"Portal": "CONNECTION_STRING"`; caso contrário, ele reutiliza `Ura`. A conta usada pela API precisa ler `dbo.IBK_LOG_SERVER_GENERICO` e `db_owner.IBK_LOG_SERVER_GENERICO_CAMPOS` para AppLog e Dashboard. No banco do portal, precisa de `SELECT` e `INSERT` em `portal.Usuarios`.
+
 ## Executar em desenvolvimento
 
 Pré-requisitos no Windows: SDK .NET 10, Node.js 22, PowerShell 7 para configurar a senha e uma instância SQL Server acessível com a base de teste.
@@ -31,7 +53,7 @@ sqlcmd -S '.\DNKLOCAL' -E -d SQL_URA -b -i .\database\001-usuarios.sql
 $credencial = Join-Path (Get-Location) 'portal-login.local.json'
 .\configurar-login.ps1 -Login operador -Arquivo $credencial
 dotnet run --project .\api\Gerenciador.Api.csproj -- --bootstrap-admin $credencial
-dotnet watch --project .\api\Gerenciador.Api.csproj run --urls http://gerenciador-chamadas-selbetti:5094
+dotnet watch --project .\api\Gerenciador.Api.csproj run --urls http://127.0.0.1:5094
 ```
 
 O script pede uma senha de pelo menos 12 caracteres. Com `-GerarSenha`, ele copia uma senha aleatória para a área de transferência. O comando `--bootstrap-admin` só funciona quando a tabela de contas está vazia. O arquivo inicial contém o login e o hash PBKDF2 com salt e só é usado nessa importação. Depois, a API autentica pelo banco, e as demais contas são criadas na tela **Usuários**.
@@ -52,7 +74,7 @@ npm ci
 npm run dev
 ```
 
-Abra o endereço local exibido pelo Vite. Alterações em React e CSS são recarregadas durante o desenvolvimento. Use `npm run build` para gerar o site estático e `dotnet run --project .\api\Gerenciador.Api.csproj` para servir site e API juntos em [gerenciador-chamadas-selbetti:5094](http://gerenciador-chamadas-selbetti:5094/).
+Abra o endereço local exibido pelo Vite. Alterações em React e CSS são recarregadas durante o desenvolvimento. Use `npm run build` para gerar o site estático e `dotnet run --project .\api\Gerenciador.Api.csproj` para servir site e API juntos em [127.0.0.1:5094](http://127.0.0.1:5094/). Para acessar pelo nome `gerenciador-chamadas-selbetti`, configure o mapeamento local no arquivo `hosts` descrito acima.
 
 ## Contratos da API
 

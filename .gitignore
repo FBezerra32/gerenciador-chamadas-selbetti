@@ -2,5 +2,7 @@ web/node_modules/
 api/bin/
 api/obj/
 api/wwwroot/
+dist/
 *.local.json
+appsettings.Production.json
 .env
