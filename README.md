@@ -31,10 +31,12 @@ sqlcmd -S '.\DNKLOCAL' -E -d SQL_URA -b -i .\database\001-usuarios.sql
 $credencial = Join-Path (Get-Location) 'portal-login.local.json'
 .\configurar-login.ps1 -Login operador -Arquivo $credencial
 dotnet run --project .\api\Gerenciador.Api.csproj -- --bootstrap-admin $credencial
-dotnet watch --project .\api\Gerenciador.Api.csproj run --urls http://127.0.0.1:5094
+dotnet watch --project .\api\Gerenciador.Api.csproj run --urls http://gerenciador-chamadas-selbetti:5094
 ```
 
 O script pede uma senha de pelo menos 12 caracteres. Com `-GerarSenha`, ele copia uma senha aleatória para a área de transferência. O comando `--bootstrap-admin` só funciona quando a tabela de contas está vazia. O arquivo inicial contém o login e o hash PBKDF2 com salt e só é usado nessa importação. Depois, a API autentica pelo banco, e as demais contas são criadas na tela **Usuários**.
+
+Para usar `http://gerenciador-chamadas-selbetti:5094` neste computador, adicione a linha `127.0.0.1 gerenciador-chamadas-selbetti` ao arquivo `C:\Windows\System32\drivers\etc\hosts` (é necessário abrir o editor como administrador). A API aceita apenas conexões locais; esse nome não libera acesso de outros computadores. Para uso na rede, configure DNS, HTTPS e as proteções de acesso antes de alterar essa restrição.
 
 ### Instalação no cliente
 
@@ -50,7 +52,7 @@ npm ci
 npm run dev
 ```
 
-Abra o endereço local exibido pelo Vite. Alterações em React e CSS são recarregadas durante o desenvolvimento. Use `npm run build` para gerar o site estático e `dotnet run --project .\api\Gerenciador.Api.csproj` para servir site e API juntos em [127.0.0.1:5094](http://127.0.0.1:5094/).
+Abra o endereço local exibido pelo Vite. Alterações em React e CSS são recarregadas durante o desenvolvimento. Use `npm run build` para gerar o site estático e `dotnet run --project .\api\Gerenciador.Api.csproj` para servir site e API juntos em [gerenciador-chamadas-selbetti:5094](http://gerenciador-chamadas-selbetti:5094/).
 
 ## Contratos da API
 
